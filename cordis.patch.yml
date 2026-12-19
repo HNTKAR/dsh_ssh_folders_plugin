@@ -1,0 +1,21 @@
+# SSH folders: run a Session's tool calls on an SSH destination, in a folder
+# chosen on that machine. Every concrete Host entry in ~/.ssh/config is offered
+# when adding a remote workspace and in the terminal shell selector.
+- id: terminal-controller
+  config:
+    shellCandidates: !!js process.getBuiltinModule('node:module').createRequire(baseUrl)('@local/ssh-folders/shells.cjs').terminalCandidates(dshHomePath('state', 'ssh-folders', 'shells'))
+- insert:
+    - id: exec-host
+      name: '@deepseek-ai/dsh-exec-host'
+    - id: exec-host-ssh-config
+      name: '@deepseek-ai/dsh-exec-host-ssh-config'
+      config:
+        file: ~/.ssh/config
+    - id: exec-host-policy
+      name: '@deepseek-ai/dsh-exec-host-policy'
+    - id: client-ui-exec-host
+      name: '@deepseek-ai/dsh-client-ui-exec-host'
+      config:
+        workspaces: !!js dshPath('data', 'client-ui-exec-host', 'workspaces')
+    - id: ssh-folders
+      name: '@local/ssh-folders'
