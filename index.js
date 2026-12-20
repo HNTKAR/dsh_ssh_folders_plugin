@@ -4,6 +4,7 @@
  */
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
+import { readFile, readdir, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host'
 
@@ -67,6 +68,44 @@ function homeDirectory(ctx) {
   if (typeof ctx.dshHomePath === 'function') return ctx.dshHomePath('state', 'ssh-folders', 'shells')
   const home = process.env.DSH_HOME || path.join(homedir(), '.dsh')
   return path.join(home, 'state', 'ssh-folders', 'shells')
+}
+
+/** The store client-ui-exec-host stands remote workspace placeholders in. */
+function remoteWorkspaceStore(ctx) {
+  if (typeof ctx.dshHomePath === 'function') return ctx.dshHomePath('data', 'client-ui-exec-host', 'workspaces')
+  const home = process.env.DSH_HOME || path.join(homedir(), '.dsh')
+  return path.join(home, 'data', 'client-ui-exec-host', 'workspaces')
+}
+
+/**
+ * Read the marker files that name the remote folder each placeholder directory stands for.
+ * @param root - canonical absolute store directory.
+ * @returns map of placeholder directory path to the remote host handle and folder it stands for.
+ */
+async function remoteWorkspaceMarkers(root) {
+  const markers = new Map()
+  let entries
+  try {
+    entries = await readdir(root, { withFileTypes: true })
+  } catch {
+    return markers
+  }
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+    const id = entry.name.slice(0, -'.json'.length)
+    let value
+    try {
+      value = JSON.parse(await readFile(path.join(root, entry.name), 'utf8'))
+    } catch {
+      continue
+    }
+    if (typeof value !== 'object' || value === null) continue
+    const { host, cwd, directory } = value
+    if (typeof host !== 'string' || typeof cwd !== 'string' || typeof directory !== 'string') continue
+    if (directory === '' || directory === '.' || directory === '..' || directory.includes('/')) continue
+    markers.set(path.join(root, id, directory), { host, cwd })
+  }
+  return markers
 }
 
 function queryValue(url, name, required) {
@@ -161,6 +200,31 @@ export function apply(ctx) {
       ok: true,
       selection: selection.kind === 'exec-host' ? { host: selection.id, cwd: selection.cwd } : null,
     })
+  })
+
+  // Names the Workspaces whose directory is a remote placeholder, so the browser can mark their rows.
+  registerRoute(ctx, 'remote-workspaces', async () => {
+    const registry = ctx.get('workspaceRegistry')
+    if (registry === undefined) return json(200, { ok: true, workspaces: [] })
+    let root
+    try {
+      root = await realpath(remoteWorkspaceStore(ctx))
+    } catch {
+      return json(200, { ok: true, workspaces: [] })
+    }
+    const markers = await remoteWorkspaceMarkers(root)
+    const workspaces = []
+    for (const workspace of registry.list()) {
+      let canonical
+      try {
+        canonical = await realpath(workspace.path)
+      } catch {
+        continue // The directory is gone, so it can no longer stand for a remote folder.
+      }
+      const stood = markers.get(canonical)
+      if (stood !== undefined) workspaces.push({ id: workspace.id, host: stood.host, cwd: stood.cwd })
+    }
+    return json(200, { ok: true, workspaces })
   })
 
   registerRoute(ctx, 'capabilities', async (request) => {

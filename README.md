@@ -9,6 +9,8 @@ Runs a Session's file, search, and shell tools on an SSH folder, adds SSH hosts 
 3. Start a New Session in the workspace that appears.
 4. File reads and writes, searches, and shell commands of that Session run on that host in that folder.
 
+In the sidebar's workspace list, a workspace added this way carries this plugin's cloud mark — the folder-with-a-cloud glyph used by **Add a folder on another machine** — instead of the folder icon of a workspace on this machine, so the two tell apart at a glance. Like a regular folder icon, the mark keeps the normal colour and turns blue only while that workspace is the selected one. It opens and closes like one as well: expanding the workspace switches the mark to the open-folder form of the cloud glyph.
+
 The file tree, terminals, and diffs in the window keep showing the local machine. A Session of such a workspace uses that one machine, so the model has no `change_host` tool.
 
 ## New terminals on an SSH host
@@ -46,6 +48,8 @@ Hosts are read from `~/.ssh/config`, and every concrete `Host` entry is offered.
 2. SSH 先のホストを選び、ディレクトリブラウザでそのホストのフォルダを選んで確定します。
 3. 表示されたワークスペースで **新しいセッション** を開きます。
 4. そのセッションのファイルの読み書き、検索、シェルコマンドは、そのホストのフォルダを対象に実行されます。
+
+この方法で追加したワークスペースは、サイドバーのワークスペース一覧で、このマシン上のワークスペースのフォルダアイコンに代わってこのプラグインの雲マーク（**別のマシン上のフォルダを追加** と同じ、フォルダに雲が重なるマーク）表示になります。これで両者を一目で区別できます。通常のフォルダアイコンと同じく、選択中のワークスペースのときだけ青くなります。開閉もしており、ワークスペースを展開すると雲マークが開いたフォルダの形に切り替わります。
 
 画面のファイルツリー、ターミナル、差分はローカルのままです。そのワークスペースのセッションはその 1 台のマシンだけを使うため、モデルに `change_host` ツールは表示されません。
 

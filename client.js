@@ -14,6 +14,35 @@ window.__ModuleLoader__.load({
     const ADDRESS_PREFIX = 'dsh-resource://ssh-file/'
     const IMAGE_EXTENSIONS = new Set(['avif', 'bmp', 'gif', 'ico', 'jpeg', 'jpg', 'png', 'svg', 'webp'])
     const PDF_EXTENSIONS = new Set(['pdf'])
+    const WORKSPACE_ICON_ATTR = 'data-ssh-folders-remote'
+    const WORKSPACE_ROW_KEY_PREFIX = 'workspace:'
+    // The cloud-with-folder glyph of "Add a folder on another machine" (client-ui-exec-host's
+    // FolderCloudIcon), re-drawn as an opaque white mask. Masking it over `background-color:
+    // currentColor` makes the glyph take the workspace row's own icon colour — the same colour a
+    // normal folder icon uses — so it stays neutral and turns blue only while the row is active
+    // (`.folderActive` recolours the folder cell to the business-primary blue).
+    const WORKSPACE_ICON_MASK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1">'
+      + '<path d="M6.25 13.433H2.949C2.397 13.433 1.949 12.985 1.949 12.433V3.567C1.949 3.015 2.397 2.567 2.949 2.567H5.545C5.79 2.567 6.02 2.657 6.207 2.818L7.828 4.25C8.01 4.41 8.245 4.5 8.49 4.5H12.933C13.485 4.5 13.933 4.948 13.933 5.5V7.55"/>'
+      + '<path d="M8.952 13.433A1.25 1.25 0 1 1 9.01 10.934A2.05 2.05 0 1 1 13.099 10.633A1.4 1.4 0 1 1 13.102 13.433Z"/>'
+      + '</svg>'
+    const WORKSPACE_ICON_MASK = `data:image/svg+xml,${encodeURIComponent(WORKSPACE_ICON_MASK_SVG)}`
+    // The expanded (open-folder) shape: the product's stroke-based open-folder outline
+    // (folder-open-outline) carrying the same cloud in its lower-right corner, so an expanded
+    // remote workspace row opens its folder exactly like a local one and keeps the cloud mark.
+    const WORKSPACE_ICON_MASK_OPEN_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="1">'
+      + '<path d="M12.3994 13.5986H2.04956C1.49728 13.5986 1.04956 13.1509 1.04956 12.5986V3.40137C1.04956 2.84908 1.49728 2.40137 2.04956 2.40137H4.76632C5.01016 2.40137 5.24561 2.49046 5.42836 2.6519L6.94088 3.98799C7.12364 4.14943 7.35908 4.23852 7.60293 4.23852H12.3994C12.9517 4.23852 13.3994 4.68624 13.3994 5.23852V7.16991"/>'
+      + '<path d="M2.55911 7.93683C2.67584 7.49906 3.07229 7.19446 3.52536 7.19446H13.6491C14.3061 7.19446 14.7846 7.81725 14.6153 8.45209L13.4411 12.856C13.3244 13.2938 12.9279 13.5984 12.4748 13.5984H2.35113C1.69411 13.5984 1.21562 12.9756 1.38489 12.3407L2.55911 7.93683Z"/>'
+      + '<path d="M8.952 13.433A1.25 1.25 0 1 1 9.01 10.934A2.05 2.05 0 1 1 13.099 10.633A1.4 1.4 0 1 1 13.102 13.433Z"/>'
+      + '</svg>'
+    const WORKSPACE_ICON_MASK_OPEN = `data:image/svg+xml,${encodeURIComponent(WORKSPACE_ICON_MASK_OPEN_SVG)}`
+    // A workspace row marks itself remote with the attribute; the rule hides the folder icon the browser
+    // rendered and draws this plugin's glyph in its place. React's own nodes stay untouched, and the row's
+    // hover swap to the expand chevron keeps working because the glyph lives in the folder cell.
+    const WORKSPACE_ICON_CSS = `
+[${WORKSPACE_ICON_ATTR}] > span:first-of-type > svg { display: none; }
+[${WORKSPACE_ICON_ATTR}] > span:first-of-type::before { content: ''; flex: none; width: 16px; height: 16px; background-color: currentColor; -webkit-mask-image: url("${WORKSPACE_ICON_MASK}"); mask-image: url("${WORKSPACE_ICON_MASK}"); -webkit-mask-size: 16px 16px; mask-size: 16px 16px; -webkit-mask-position: center; mask-position: center; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
+[${WORKSPACE_ICON_ATTR}][aria-expanded="true"] > span:first-of-type::before { -webkit-mask-image: url("${WORKSPACE_ICON_MASK_OPEN}"); mask-image: url("${WORKSPACE_ICON_MASK_OPEN}"); }
+`
 
     const en = {
       'files.title': 'SSH files',
@@ -291,6 +320,80 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'dsh-ssh-folders-error', role: 'alert' },
         h('div', null, errorText(t, error)),
         h('button', { type: 'button', className: 'dsh-ssh-folders-button', onClick: retry }, t('files.retry')))
+    }
+
+    /**
+     * Mark the sidebar rows of remote workspaces so their CSS draws this plugin's SSH icon instead of the
+     * folder icon. The workspace browser renders no decoration slot for a row's icon, so the mark is one
+     * data attribute on the row element and the replacement is one style rule; a MutationObserver re-applies
+     * the mark when rows appear, and a changed row set refetches the remote names from the Host.
+     * @param ctx - the browser plugin context.
+     */
+    function startRemoteWorkspaceIcons(ctx) {
+      const remoteIds = new Set()
+      let styleElement
+      let observer
+      let timer
+      let rowKeysSeen = ''
+      let fetching = false
+      let lastFetch = 0
+
+      const rowSelector = `[data-row-key^="${WORKSPACE_ROW_KEY_PREFIX}"]`
+
+      const applyIcons = () => {
+        for (const row of document.querySelectorAll(rowSelector)) {
+          const id = (row.getAttribute('data-row-key') ?? '').slice(WORKSPACE_ROW_KEY_PREFIX.length)
+          if (id !== '' && remoteIds.has(id)) row.setAttribute(WORKSPACE_ICON_ATTR, '1')
+          else row.removeAttribute(WORKSPACE_ICON_ATTR)
+        }
+      }
+
+      const refresh = async () => {
+        const now = Date.now()
+        if (fetching || now - lastFetch < 2000) return
+        fetching = true
+        lastFetch = now
+        try {
+          const data = await requestJson('remote-workspaces', {})
+          remoteIds.clear()
+          for (const item of data.workspaces ?? []) remoteIds.add(String(item.id))
+          applyIcons()
+        } catch {
+          // The previous set stays; the next row change or plugin reload retries.
+        } finally {
+          fetching = false
+        }
+      }
+
+      ctx.effect(() => {
+        styleElement = document.createElement('style')
+        styleElement.setAttribute('data-ssh-folders-workspace-icons', '')
+        styleElement.textContent = WORKSPACE_ICON_CSS
+        document.head.append(styleElement)
+        const rescan = () => {
+          if (timer !== undefined) return
+          timer = setTimeout(() => {
+            timer = undefined
+            let keys = ''
+            for (const row of document.querySelectorAll(rowSelector)) {
+              keys += `${row.getAttribute('data-row-key')}\n`
+            }
+            applyIcons()
+            if (keys !== rowKeysSeen) {
+              rowKeysSeen = keys
+              void refresh()
+            }
+          }, 120)
+        }
+        observer = new MutationObserver(rescan)
+        observer.observe(document.body, { childList: true, subtree: true })
+        void refresh()
+        return () => {
+          observer.disconnect()
+          if (timer !== undefined) clearTimeout(timer)
+          styleElement.remove()
+        }
+      }, 'ssh-folders: workspace icons')
     }
 
     function SshFilesPage({ t, useTabInfo, sessionId }) {
@@ -639,6 +742,7 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { en, ja }), 'ssh-folders: dictionaries')
         const t = ctx.locale.bind(NS)
+        startRemoteWorkspaceIcons(ctx)
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id: FILES_ID,
           kind: FILES_KIND,

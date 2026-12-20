@@ -2,7 +2,7 @@
   "name": "@local/ssh-folders",
   "version": "1.0.0",
   "private": true,
-  "description": "Runs a Session's tools on an SSH folder, adds SSH hosts to the terminal selector, and previews remote files in the sidebar.",
+  "description": "Runs a Session's tools on an SSH folder, marks remote workspaces with a cloud mark, adds SSH hosts to the terminal selector, and previews remote files in the sidebar.",
   "type": "module",
   "exports": {
     ".": "./index.js",
