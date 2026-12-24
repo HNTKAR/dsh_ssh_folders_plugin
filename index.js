@@ -217,9 +217,11 @@ export function apply(ctx) {
     for (const workspace of registry.list()) {
       let canonical
       try {
-        canonical = await realpath(workspace.path)
+        // A workspace names its main directory through its default environment (DSH 0.4's workspace
+        // environments); the record replaces the removed `Workspace.path`.
+        canonical = await realpath(registry.environments.mainDirectory(workspace.defaultEnvironmentId))
       } catch {
-        continue // The directory is gone, so it can no longer stand for a remote folder.
+        continue // The main directory is gone or its environment unreadable, so it can no longer stand for a remote folder.
       }
       const stood = markers.get(canonical)
       if (stood !== undefined) workspaces.push({ id: workspace.id, host: stood.host, cwd: stood.cwd })
