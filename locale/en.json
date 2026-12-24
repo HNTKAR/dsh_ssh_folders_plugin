@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "SSH folders",
-    "description": "Runs a Session's tools on an SSH folder, adds the SSH hosts to the shell menu beside New terminal, and offers a read-only SSH file browser with text, image, and PDF previews in the right sidebar. Open SSH files from the sidebar guide or the Files page header. Hosts come from concrete Host entries in ~/.ssh/config; terminal choices are refreshed when the plugin reloads. Requires an SSH server, a supported shell, and a trusted host key."
+    "description": "Runs a Session's tools on an SSH folder, adds the SSH hosts to the shell menu beside New terminal, and offers a read-only SSH file browser with text, image, and PDF previews in the right sidebar. /local mirrors the remote folder into a local temporary folder so the Session works locally, syncing every change back when each response completes; /remote deletes the mirror and returns the Session to remote work. Open SSH files from the sidebar guide or the Files page header. Hosts come from concrete Host entries in ~/.ssh/config; terminal choices are refreshed when the plugin reloads. Requires an SSH server, a supported shell, and a trusted host key."
   }
 }
